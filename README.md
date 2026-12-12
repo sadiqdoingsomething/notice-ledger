@@ -38,7 +38,7 @@ NoticeLedger does the opposite:
 | Invented dates | **0** |
 | Unverifiable correctly flagged | 1 / 1 (N04, no date in the notice) |
 
-Re-run it any time: `python scripts/evaluate.py` (writes
+Re-run it any time: `.venv/bin/python scripts/evaluate.py` (writes
 `evaluation_results.json`, which is git-ignored) or `GET /evaluation`.
 
 The conflict trio in the sample set: CSE 201 Final Exam on
@@ -119,25 +119,19 @@ step in live mode; all dates, citations, conflicts, and changes are
 validated/computed deterministically in Python. The sample notices and
 ground truth are synthetic and were created for this project.
 
-## NEXT STEPS (for the user — not done by the builder)
+## Status (SourceHacks V1, 12 December 2026)
 
-1. **API key (only if you want live mode):** create a free Gemini key in
-   Google AI Studio (standalone project, restricted to the Gemini API,
-   no billing). Complete the secure connector link you were sent; never
-   paste the key in chat. Then set it yourself in Render Dashboard →
-   Environment. The deployed app works in demo/mock mode without it.
-2. **GitHub:** create a new public repo, `git init`, add files
-   (verify `.env` is absent with `git status` first), commit, push.
-   Run `python scripts/security_check.py` before pushing.
-3. **Render:** create a Web Service from the repo (Docker, Free plan),
-   set `GEMINI_API_KEY` in Environment, deploy, and check
-   `GET /health` returns 200 and `GET /demo` shows the conflict trio.
-4. **Demo video (2–5 minutes, your own voice):** problem (20s), paste
-   the 3 sample notices → ledger + 2 conflicts with citations (60s),
-   evaluation numbers + citation validator (40s), what's next (20s).
-   Never show the key, `.env`, or Render env page on screen.
-5. **Devpost:** submit before the deadline (13 Dec 2026, 04:00 Dhaka /
-   12 Dec 2026, 17:00 EST) with the GitHub link, live link, description,
-   and video. Verify all links open after submitting.
-6. **After judging (19 Dec):** delete the Gemini key/project if you
-   created one only for this event.
+- Code, GitHub repo, and Render deployment are done and live; the
+  deployed app works in mock/demo mode without a key, and live mode
+  works when `GEMINI_API_KEY` is set in Render Environment by the
+  deployer (never in this repo).
+- A demo video was made from real captures of the live site with
+  AI narration, disclosed on its end card. Upload it as Unlisted
+  before submitting; it is not stored in this repo.
+- Remaining before the deadline (13 Dec 2026, 04:00 Dhaka /
+  12 Dec 2026, 17:00 EST): add the live link, GitHub link, and video
+  link to the Devpost submission and submit. Verify all links open
+  after submitting.
+- After judging (19 Dec 2026): delete the Gemini key/project if it
+  was created only for this event. Never show the key, `.env`, or
+  Render Environment page on screen in a video or screenshot.

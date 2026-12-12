@@ -10,7 +10,7 @@ import json
 import logging
 from pathlib import Path
 
-from fastapi import FastAPI, File, Request, UploadFile
+from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 
 from .conflicts import build_ledger, detect_findings
@@ -171,8 +171,7 @@ def samples():
 async def demo(reference_date: str | None = "2026-12-12"):
     notices, _ = load_samples()
     result = await _analyse(notices, reference_date, mode="mock")
-    result["cached"] = True
-    result["note"] = "Cached sample ledger (mock mode, no API key needed). Reference date defaults to 2026-12-12 for the demo."
+    result["note"] = "Sample ledger (mock mode, no API key needed). Reference date defaults to 2026-12-12 for the demo."
     return result
 
 

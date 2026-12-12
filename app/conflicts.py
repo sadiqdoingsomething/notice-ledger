@@ -148,15 +148,17 @@ def build_ledger(deadlines: list[dict], reference_date: str | None = None) -> li
         ref = _date.today()
 
     out = []
-    for d in sorted(deadlines, key=lambda x: (x["due_date"], x.get("due_time") or "")):
+    for d in sorted(deadlines, key=lambda x: (str(x.get("due_date") or ""), str(x.get("due_time") or ""))):
+        if not isinstance(d, dict):
+            continue
         try:
-            due = _date.fromisoformat(d["due_date"])
+            due = _date.fromisoformat(str(d.get("due_date") or ""))
             delta = (due - ref).days
-        except (ValueError, TypeError, AttributeError, KeyError):
+        except (ValueError, TypeError, AttributeError):
             delta = 0
             due = ref
         item = dict(d)
-        item["event_key"] = normalize_event_key(d["event"])
+        item["event_key"] = normalize_event_key(str(d.get("event") or ""))
         item["due_soon"] = 0 <= delta <= 2
         item["days_until_due"] = delta
         out.append(item)

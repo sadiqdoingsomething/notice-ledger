@@ -19,7 +19,7 @@ failures = []
 for path in sorted(ROOT.rglob("*")):
     if path.is_dir() or any(part in SKIP_DIRS for part in path.parts):
         continue
-    if path.suffix in {".pyc"}:
+    if path.suffix in {".pyc", ".mp4", ".mp3", ".png", ".jpg", ".jpeg", ".gif"}:
         continue
     try:
         text = path.read_text(encoding="utf-8", errors="ignore")

@@ -6,6 +6,7 @@ validated deadline's due_date is a date actually present in its citation.
 from __future__ import annotations
 
 import json
+from datetime import date
 from pathlib import Path
 
 from .conflicts import detect_findings, normalize_event_key
@@ -48,9 +49,7 @@ def run_evaluation() -> dict:
     # Invented dates: due_date must be a date present in the citation.
     invented = 0
     for d in deadlines:
-        from datetime import date as _date
-
-        if _date.fromisoformat(d["due_date"]) not in find_dates(translate_bangla(d["citation"])):
+        if date.fromisoformat(d["due_date"]) not in find_dates(translate_bangla(d["citation"])):
             invented += 1
 
     findings = detect_findings(deadlines)

@@ -12,7 +12,6 @@ Anything else is rejected (live/LLM output) or flagged unverifiable
 from __future__ import annotations
 
 import re
-from datetime import date
 
 from .dates import find_dates, parse_date_value, parse_time_string
 
@@ -89,7 +88,8 @@ def validate_deadline(deadline: dict, source_text: str) -> tuple[bool, dict | No
     if reasons:
         return False, None, reasons
 
-    assert parsed is not None
+    if parsed is None:
+        return False, None, ["due_date is not a real calendar date"]
     normalised = {
         "event": event,
         "actor": str(deadline.get("actor") or "All students").strip() or "All students",

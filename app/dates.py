@@ -8,7 +8,7 @@ English ones. A date that is not a real calendar date is rejected by
 from __future__ import annotations
 
 import re
-from datetime import date, time as dtime
+from datetime import date
 
 BANGLA_DIGITS = str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789")
 
@@ -84,16 +84,10 @@ def translate_bangla(text: str) -> str:
     return out
 
 
-def find_dates(text: str) -> list[date]:
-    """Return every real calendar date found in *text*, in text order.
-
-    All patterns are scanned and matches are ordered by their position,
-    so the first date *in the text* wins (previously the DMY pattern was
-    tried first wherever it appeared, even after an earlier ISO date).
-    Matches that fail ``datetime.date`` (e.g. 31 April) are skipped
-    instead of aborting the search, and overlapping matches are kept
-    only once.
-    """
+def _scan_dates(text: str) -> list[tuple[int, int, date]]:
+    """All real dates in *text* as (start, end, date), in text order,
+    with overlapping matches kept only once. Shared by find_dates()
+    and find_date_spans() so the two can never drift apart."""
     t = translate_bangla(text)
     found: list[tuple[int, int, date]] = []
     patterns = [
@@ -110,14 +104,27 @@ def find_dates(text: str) -> list[date]:
             except (ValueError, KeyError):
                 continue
     found.sort(key=lambda item: (item[0], item[1]))
-    out: list[date] = []
+    out: list[tuple[int, int, date]] = []
     seen: list[tuple[int, int]] = []
     for start, end, d in found:
         if any(start < e and s < end for s, e in seen):
             continue
         seen.append((start, end))
-        out.append(d)
+        out.append((start, end, d))
     return out
+
+
+def find_dates(text: str) -> list[date]:
+    """Return every real calendar date found in *text*, in text order.
+
+    All patterns are scanned and matches are ordered by their position,
+    so the first date *in the text* wins (previously the DMY pattern was
+    tried first wherever it appeared, even after an earlier ISO date).
+    Matches that fail ``datetime.date`` (e.g. 31 April) are skipped
+    instead of aborting the search, and overlapping matches are kept
+    only once.
+    """
+    return [d for _start, _end, d in _scan_dates(text)]
 
 
 def find_date(text: str) -> date | None:
@@ -129,30 +136,7 @@ def find_date(text: str) -> date | None:
 def find_date_spans(text: str) -> list[tuple[date, int, int]]:
     """Like :func:`find_dates`, but with (date, start, end) spans in the
     Bangla-translated text, for splitting a segment around its dates."""
-    t = translate_bangla(text)
-    found: list[tuple[int, int, date]] = []
-    patterns = [
-        (_DATE_DMY, lambda m: (int(m.group(1)), MONTHS[m.group(2).lower()], int(m.group(3)))),
-        (_DATE_MDY, lambda m: (int(m.group(2)), MONTHS[m.group(1).lower()], int(m.group(3)))),
-        (_DATE_ISO, lambda m: (int(m.group(3)), int(m.group(2)), int(m.group(1)))),
-        (_DATE_NUM, lambda m: (int(m.group(1)), int(m.group(2)), int(m.group(3)))),
-    ]
-    for regex, build in patterns:
-        for m in regex.finditer(t):
-            try:
-                day, mon, year = build(m)
-                found.append((m.start(), m.end(), date(year, mon, day)))
-            except (ValueError, KeyError):
-                continue
-    found.sort(key=lambda item: (item[0], item[1]))
-    out: list[tuple[date, int, int]] = []
-    seen: list[tuple[int, int]] = []
-    for start, end, d in found:
-        if any(start < e and s < end for s, e in seen):
-            continue
-        seen.append((start, end))
-        out.append((d, start, end))
-    return out
+    return [(d, start, end) for start, end, d in _scan_dates(text)]
 
 
 def parse_date_value(value: object) -> date | None:
