@@ -6,46 +6,152 @@
 <meta name="description" content="NoticeLedger turns messy university notices into one auditable deadline ledger. Every deadline cites its exact source line.">
 <title>NoticeLedger — deadlines you can audit</title>
 <style>
-:root{--bg:#0f172a;--card:#ffffff;--ink:#0f172a;--muted:#64748b;--line:#e2e8f0;--accent:#2563eb;--warn:#b45309;--bad:#b91c1c;--ok:#15803d}
-*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#f1f5f9;color:var(--ink)}
-header{background:var(--bg);color:#fff;padding:28px 20px}header h1{margin:0 0 6px;font-size:28px}header p{margin:0;color:#cbd5e1;max-width:760px}
-main{max-width:980px;margin:0 auto;padding:20px}section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px;margin-bottom:16px}
-label{font-weight:600;display:block;margin-bottom:6px}textarea{width:100%;min-height:130px;padding:10px;border:1px solid var(--line);border-radius:8px;font:inherit}
-button{background:var(--accent);color:#fff;border:0;border-radius:8px;padding:10px 16px;font-weight:600;cursor:pointer;margin-right:8px}
-button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-button.secondary{background:#e2e8f0;color:var(--ink)}small{color:var(--muted)}
-.table-wrap{overflow-x:auto}
+:root{
+  --bg:#0b1220;--bg2:#111c33;--card:#ffffff;--ink:#0f172a;--muted:#5b6b82;--faint:#eef2f7;
+  --line:#dde4ee;--accent:#1d4ed8;--accent-hover:#1e40af;--accent-soft:#e8effe;
+  --warn:#92400e;--warn-bg:#fef3c7;--bad:#991b1b;--bad-bg:#fee2e2;--ok:#166534;--ok-bg:#dcfce7;
+  --radius:14px;--radius-sm:9px;--shadow:0 1px 2px rgba(15,23,42,.06),0 8px 24px rgba(15,23,42,.07);
+  --space-1:6px;--space-2:10px;--space-3:14px;--space-4:20px;--space-5:28px;
+}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;background:#f1f5f9;color:var(--ink);line-height:1.5}
+header{background:linear-gradient(135deg,var(--bg) 0%,var(--bg2) 62%,#1d3a6e 100%);color:#fff;padding:36px 20px 30px}
+.header-inner{max-width:1080px;margin:0 auto;display:flex;gap:16px;align-items:flex-start}
+.header-mark{flex:0 0 auto;width:48px;height:48px;border-radius:12px;background:rgba(255,255,255,.12);display:flex;align-items:center;justify-content:center}
+header h1{margin:0 0 6px;font-size:clamp(28px,4vw,36px);line-height:1.15;letter-spacing:-.02em}
+header p{margin:0;color:#cbd5e1;max-width:760px;font-size:16px}
+.header-eyebrow{margin:0 0 8px;color:#93c5fd;font-size:13px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+main{max-width:1080px;margin:0 auto;padding:24px 20px 40px}
+section{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:22px;margin-bottom:18px;box-shadow:var(--shadow)}
+h2{margin:0 0 8px;font-size:21px;letter-spacing:-.01em}
+h3{margin:22px 0 8px;font-size:16px}
+label{font-weight:650;display:block;margin-bottom:6px}
+textarea{width:100%;min-height:132px;padding:12px;border:1px solid #cbd5e1;border-radius:var(--radius-sm);font:inherit;background:#fbfcfe}
+textarea:focus{border-color:var(--accent);outline:none;box-shadow:0 0 0 3px rgba(29,78,216,.18)}
+.hint{color:var(--muted);font-size:14px}
+.actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:14px 0 6px}
+button{background:var(--accent);color:#fff;border:1px solid transparent;border-radius:var(--radius-sm);padding:10px 18px;font:inherit;font-weight:650;cursor:pointer;transition:background .15s ease,transform .05s ease}
+button:hover{background:var(--accent-hover)}
+button:active{transform:translateY(1px)}
+button:disabled{opacity:.6;cursor:wait}
+button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+button.secondary{background:#eef2f7;color:var(--ink);border-color:var(--line)}
+button.secondary:hover{background:#e2e8f0}
+button.chip{background:#fff;color:var(--ink);border:1px solid #cbd5e1;padding:6px 12px;font-size:14px;font-weight:600;border-radius:999px}
+button.chip[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#fff}
+button.ghost{background:#fff;color:var(--ink);border:1px solid #cbd5e1;padding:6px 12px;font-size:14px}
+button.ghost[aria-pressed="true"]{background:var(--ink);color:#fff;border-color:var(--ink)}
+button.copy-btn{background:#fff;color:var(--accent);border:1px solid #cbd5e1;padding:4px 10px;font-size:13px;font-weight:650;border-radius:999px;white-space:nowrap}
+button.copy-btn:hover{background:var(--accent-soft)}
 input[type=file]{margin-top:8px;max-width:100%}
-table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:top;font-size:14px}
-.badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:700}
-.conflict{background:#fee2e2;color:var(--bad)}.change{background:#fef3c7;color:var(--warn)}.soon{background:#fef3c7;color:var(--warn)}
-cite{display:block;color:var(--muted);font-size:12px;margin-top:4px}.unver{color:var(--warn)}pre{white-space:pre-wrap;background:#f8fafc;padding:12px;border-radius:8px;overflow:auto}
+input[type=search]{width:min(340px,100%);padding:9px 12px;border:1px solid #cbd5e1;border-radius:var(--radius-sm);font:inherit;background:#fbfcfe}
+input[type=search]:focus{border-color:var(--accent);outline:none;box-shadow:0 0 0 3px rgba(29,78,216,.18)}
+.mode-row{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-start;margin-top:16px;padding:14px 16px;background:var(--faint);border:1px solid var(--line);border-radius:var(--radius-sm)}
+.switch{display:flex;gap:10px;align-items:flex-start;cursor:pointer;font-weight:650}
+.switch input{width:20px;height:20px;margin:2px 0 0;accent-color:var(--accent);flex:0 0 auto}
+.switch small{display:block;font-weight:400;color:var(--muted)}
+.warning{display:none;margin:10px 0 0;padding:10px 12px;background:var(--warn-bg);border:1px solid #fcd34d;border-radius:var(--radius-sm);color:#78350f;font-size:14px}
+.warning.show{display:block}
+.counts-line{font-size:15px;font-weight:600;background:var(--faint);border:1px solid var(--line);border-radius:var(--radius-sm);padding:10px 14px}
+.toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:16px 0 6px}
+.toolbar .spacer{flex:1}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 4px}
+.summary{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px;margin:14px 0 4px}
+.summary-card{border:1px solid var(--line);border-radius:var(--radius-sm);padding:12px 14px;background:#fbfcfe}
+.summary-card strong{display:block;font-size:16px}
+.summary-card span{color:var(--muted);font-size:13px}
+.table-wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;min-width:640px}
+th,td{text-align:left;padding:11px 10px;border-bottom:1px solid var(--line);vertical-align:top;font-size:14px}
+thead th{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);background:#f8fafc}
+tbody tr:hover{background:#f8fafc}
+.badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:700;white-space:nowrap}
+.conflict{background:var(--bad-bg);color:var(--bad)}
+.change{background:var(--warn-bg);color:var(--warn)}
+.soon{background:var(--warn-bg);color:var(--warn)}
+.ok-badge{background:var(--ok-bg);color:var(--ok)}
+cite{display:block;color:var(--muted);font-size:12.5px;margin-top:5px;line-height:1.45}
+.unver{color:var(--warn);white-space:pre-wrap}
+pre{white-space:pre-wrap;background:#f8fafc;padding:12px;border-radius:8px;overflow:auto;border:1px solid var(--line);font-size:13px}
+.empty{border:1px dashed #cbd5e1;border-radius:var(--radius);padding:26px;text-align:center;color:var(--muted)}
+.empty strong{display:block;color:var(--ink);font-size:18px;margin-bottom:6px}
+.group-heading{display:flex;justify-content:space-between;gap:12px;align-items:baseline;margin:22px 0 8px;padding-bottom:6px;border-bottom:2px solid var(--ink)}
+.group-heading h3{margin:0}
+.no-results{padding:18px;border:1px solid var(--line);border-radius:var(--radius-sm);background:#fbfcfe;color:var(--muted)}
+.citation-cell{display:flex;flex-direction:column;gap:6px;align-items:flex-start}
+@media (max-width:560px){
+  header{padding:26px 16px}
+  main{padding:16px 12px 32px}
+  section{padding:16px}
+  .actions button{width:100%}
+  input[type=search]{width:100%}
+  table{min-width:560px}
+  .header-mark{width:40px;height:40px}
+}
+@media (prefers-reduced-motion:reduce){
+  *{transition:none !important;animation:none !important}
+}
 </style>
 </head>
 <body>
 <header>
-  <h1>NoticeLedger</h1>
-  <p>Messy university notices in. One auditable deadline ledger out. Every deadline cites its exact source line. Conflicts are computed in code — no deadline is ever invented.</p>
+  <div class="header-inner">
+    <div class="header-mark" aria-hidden="true">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h13l3 3v13H4z"/><path d="M8 9h8M8 13h8M8 17h5"/><path d="M20 4l-2 2"/></svg>
+    </div>
+    <div>
+      <p class="header-eyebrow">Deadline ledger &middot; Citation-checked</p>
+      <h1>NoticeLedger</h1>
+      <p>Messy university notices in. One auditable deadline ledger out. Every deadline cites its exact source line. Conflicts are computed in code — no deadline is ever invented.</p>
+    </div>
+  </div>
 </header>
 <main>
-  <section>
+  <section aria-labelledby="input-heading">
+    <h2 id="input-heading">Check notices</h2>
     <label for="notices">Paste notices (separate notices with a line containing only ---)</label>
     <textarea id="notices" placeholder="Paste a notice here, e.g. The CSE 201 final exam will be held on 18 December 2026 at 10:00 AM in Room 301."></textarea>
-    <p><small>Synthetic/sample data only for the demo. Uploads are processed in memory and never stored. No login, no database.</small></p>
-    <p>
+    <p class="hint">Synthetic/sample data only for the demo. Uploads are processed in memory and never stored. No login, no database.</p>
+    <div class="actions">
       <button type="button" id="analyzeBtn">Analyse notices</button>
       <button type="button" id="sampleBtn" class="secondary">Try sample notices</button>
-      <button type="button" id="evalBtn" class="secondary">Show evaluation</button><br>
-      <label for="fileInput">Upload notice files (.txt / .pdf)</label>
-      <input type="file" id="fileInput" accept=".txt,.pdf" multiple>
-    </p>
-    <p><small>Mode: mock (deterministic, no API key). Live Gemini mode is available via the API with a server-side key only.</small></p>
+      <button type="button" id="evalBtn" class="secondary">Show evaluation</button>
+    </div>
+    <label for="fileInput">Upload notice files (.txt / .pdf)</label>
+    <input type="file" id="fileInput" accept=".txt,.pdf" multiple>
+    <div class="mode-row">
+      <label class="switch" for="liveToggle">
+        <input type="checkbox" id="liveToggle">
+        <span>Live Gemini mode
+          <small>Optional. Uses Gemini extraction through the server.</small>
+        </span>
+      </label>
+    </div>
+    <p class="warning" id="liveWarning" role="note">Live mode sends the pasted or uploaded notice text to Gemini via the server (server-side key only). Use synthetic text only — do not send real notices containing personal data.</p>
+    <p><small id="modeNote">Mode: mock (deterministic, no API key needed). Turn on Live Gemini mode above to use Gemini extraction via the server.</small></p>
   </section>
+
+  <div class="empty" id="emptyState">
+    <strong>No ledger yet</strong>
+    Paste notices above, upload files, or try the sample notices to see the audited ledger here — every deadline with its exact citation.
+  </div>
+
   <section id="results" hidden>
     <h2>Ledger</h2>
-    <p id="counts"></p>
+    <p id="counts" class="counts-line"></p>
+    <div id="summaryPanel" class="summary" aria-label="Grouped by course summary"></div>
+    <div id="toolbar" class="toolbar">
+      <input type="search" id="searchInput" placeholder="Search event, citation, or room…" aria-label="Search deadlines">
+      <span class="spacer"></span>
+      <button type="button" id="conflictsToggle" class="ghost" aria-pressed="false">Conflicts only</button>
+      <button type="button" id="viewListBtn" class="ghost" aria-pressed="true">List</button>
+      <button type="button" id="viewGroupedBtn" class="ghost" aria-pressed="false">Grouped by date</button>
+    </div>
+    <div id="courseChips" class="chips" aria-label="Filter by course"></div>
     <div id="findings"></div>
-    <div class="table-wrap"><table><thead><tr><th>Event</th><th>Due</th><th>Room / link</th><th>Actor</th><th>Source &amp; citation</th></tr></thead><tbody id="ledgerBody"></tbody></table></div>
+    <div id="listWrap" class="table-wrap"><table><thead><tr><th>Event</th><th>Due</th><th>Room / link</th><th>Actor</th><th>Source &amp; citation</th></tr></thead><tbody id="ledgerBody"></tbody></table></div>
+    <div id="groupedView" hidden></div>
+    <p id="noResults" class="no-results" hidden>No deadlines match the current filters. Clear the search or choose a different course.</p>
     <h3>Unverifiable notices</h3>
     <p id="unverifiable" class="unver"></p>
     <h3>Rejected deadlines</h3>
@@ -67,44 +173,193 @@ function esc(value){
     .replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 }
 const BADGE_CLASS={CONFLICT:'conflict',CHANGE:'change',DUPLICATE:'change'};
+let lastData=null;
+let lastFiltered=[];
+let lastMode='mock';
+let filterState={course:'All',query:'',conflictsOnly:false,view:'list'};
+
+function courseOf(d){
+  const fromEvent=(d.event||'').match(/\b([A-Z]{2,4})\s?(\d{3,4}[A-Z]?)\b/);
+  if(fromEvent) return fromEvent[1]+' '+fromEvent[2];
+  const key=String(d.event_key||'');
+  const fromKey=key.match(/^([a-z]+)(\d{3,4})/);
+  if(fromKey) return fromKey[1].toUpperCase()+' '+fromKey[2];
+  return 'Other';
+}
+function conflictKeys(data){
+  return new Set((data.findings||[]).filter(f=>f.type==='CONFLICT').map(f=>f.event_key));
+}
+function filteredLedger(){
+  if(!lastData) return [];
+  const q=filterState.query.trim().toLowerCase();
+  const cKeys=conflictKeys(lastData);
+  return (lastData.ledger||[]).filter(d=>{
+    if(filterState.course!=='All' && courseOf(d)!==filterState.course) return false;
+    if(filterState.conflictsOnly && !cKeys.has(d.event_key)) return false;
+    if(q){
+      const hay=[d.event,d.citation,d.room_or_link,d.actor,d.source_notice_id].join(' ').toLowerCase();
+      if(!hay.includes(q)) return false;
+    }
+    return true;
+  });
+}
+function rowHtml(d,idx){
+  return `<tr><td>${esc(d.event)}${d.due_soon?' <span class="badge soon">DUE IN 48H</span>':''}</td><td>${esc(d.due_date)}${d.due_time?' '+esc(d.due_time):''}</td><td>${esc(d.room_or_link||'—')}${d.fee?' · '+esc(d.fee):''}</td><td>${esc(d.actor)}</td><td><div class="citation-cell"><span>${esc(d.source_notice_id)}</span><cite>“${esc(d.citation)}”</cite><button type="button" class="copy-btn" data-copy-index="${idx}">Copy citation</button></div></td></tr>`;
+}
+function renderSummary(){
+  const panel=$('summaryPanel');
+  if(!lastData){panel.innerHTML='';return;}
+  const byCourse={};
+  (lastData.ledger||[]).forEach(d=>{
+    const c=courseOf(d);
+    if(!byCourse[c]) byCourse[c]={count:0,earliest:d.due_date};
+    byCourse[c].count++;
+    if(d.due_date && (!byCourse[c].earliest || d.due_date<byCourse[c].earliest)) byCourse[c].earliest=d.due_date;
+  });
+  const names=Object.keys(byCourse).sort();
+  panel.innerHTML=names.map(c=>`<div class="summary-card"><strong>${esc(c)}</strong><span>${byCourse[c].count} deadline${byCourse[c].count===1?'':'s'} &middot; earliest ${esc(byCourse[c].earliest||'—')}</span></div>`).join('') || '<div class="summary-card"><strong>No deadlines</strong><span>Nothing extracted yet.</span></div>';
+}
+function renderChips(){
+  const wrap=$('courseChips');
+  if(!lastData){wrap.innerHTML='';return;}
+  const courses=['All',...new Set((lastData.ledger||[]).map(courseOf))];
+  if(filterState.course!=='All' && !courses.includes(filterState.course)) filterState.course='All';
+  wrap.innerHTML=courses.map(c=>{
+    const n=c==='All'?(lastData.ledger||[]).length:(lastData.ledger||[]).filter(d=>courseOf(d)===c).length;
+    return `<button type="button" class="chip" data-course="${esc(c)}" aria-pressed="${filterState.course===c}">${esc(c)} (${n})</button>`;
+  }).join('');
+}
+function renderGrouped(rows){
+  const view=$('groupedView');
+  const groups={};
+  rows.forEach((d,i)=>{(groups[d.due_date||'No date']=groups[d.due_date||'No date']||[]).push([d,i]);});
+  const dates=Object.keys(groups).sort();
+  view.innerHTML=dates.map(date=>{
+    const items=groups[date];
+    return `<div class="group-heading"><h3>${esc(date)}</h3><span>${items.length} deadline${items.length===1?'':'s'}</span></div><div class="table-wrap"><table><thead><tr><th>Event</th><th>Due</th><th>Room / link</th><th>Actor</th><th>Source &amp; citation</th></tr></thead><tbody>${items.map(([d,i])=>rowHtml(d,i)).join('')}</tbody></table></div>`;
+  }).join('');
+}
+function applyFilters(){
+  if(!lastData) return;
+  lastFiltered=filteredLedger();
+  renderChips();
+  $('ledgerBody').innerHTML=lastFiltered.map((d,i)=>rowHtml(d,i)).join('');
+  renderGrouped(lastFiltered);
+  const empty=lastFiltered.length===0;
+  $('noResults').hidden=!empty;
+  $('listWrap').hidden=empty || filterState.view!=='list';
+  $('groupedView').hidden=empty || filterState.view!=='grouped';
+  $('conflictsToggle').setAttribute('aria-pressed',String(filterState.conflictsOnly));
+  $('viewListBtn').setAttribute('aria-pressed',String(filterState.view==='list'));
+  $('viewGroupedBtn').setAttribute('aria-pressed',String(filterState.view==='grouped'));
+}
 function showError(detail){
+  lastData=null;lastFiltered=[];
+  $('emptyState').hidden=true;
   document.getElementById('results').hidden=false;
   $('counts').textContent='Error: '+detail;
+  $('summaryPanel').innerHTML='';
+  $('courseChips').innerHTML='';
+  $('toolbar').hidden=true;
   $('findings').innerHTML='';
   $('ledgerBody').innerHTML='';
+  $('groupedView').innerHTML='';$('groupedView').hidden=true;
+  $('noResults').hidden=true;
   $('unverifiable').textContent='None';
   $('rejected').textContent='None';
 }
 async function fetchJson(url,options){
   const res=await fetch(url,options);
   const data=await res.json().catch(()=>({}));
-  if(!res.ok){showError(data.detail||('Request failed ('+res.status+')'));return null;}
+  if(!res.ok){
+    let detail=data.detail||('Request failed ('+res.status+')');
+    if(res.status===503 && lastMode==='live'){
+      detail=detail+' — Gemini is overloaded or the server key is not configured. Try again later, or switch back to mock mode.';
+    }
+    showError(detail);return null;
+  }
   return data;
 }
 function render(data){
   if(!data||!data.counts){showError('Unexpected response from server.');return;}
+  lastData=data;
+  filterState.query=$('searchInput').value;
+  $('emptyState').hidden=true;
   document.getElementById('results').hidden=false;
+  $('toolbar').hidden=false;
   $('counts').textContent=`Notices: ${data.counts.notices ?? 0} · Deadlines: ${data.counts.deadlines ?? 0} · Conflicts: ${data.counts.conflicts ?? 0} · Changes: ${data.counts.changes ?? 0} · Unverifiable: ${data.counts.unverifiable ?? 0}`;
+  renderSummary();
   $('findings').innerHTML=data.findings.map(f=>`<p><span class="badge ${BADGE_CLASS[f.type]||'change'}">${esc(f.type)}</span> ${esc(f.message)}</p>`).join('')||'<p>No conflicts or changes.</p>';
-  $('ledgerBody').innerHTML=data.ledger.map(d=>`<tr><td>${esc(d.event)}${d.due_soon?' <span class="badge soon">DUE IN 48H</span>':''}</td><td>${esc(d.due_date)}${d.due_time?' '+esc(d.due_time):''}</td><td>${esc(d.room_or_link||'—')}${d.fee?' · '+esc(d.fee):''}</td><td>${esc(d.actor)}</td><td>${esc(d.source_notice_id)}<cite>“${esc(d.citation)}”</cite></td></tr>`).join('');
+  applyFilters();
+  if((data.ledger||[]).length===0){
+    $('ledgerBody').innerHTML='';
+    $('groupedView').innerHTML='';
+  }
   $('unverifiable').textContent=data.unverifiable.map(u=>`${u.notice_id}: ${u.reason}`).join('\n')||'None';
   $('rejected').textContent=data.rejected.length?JSON.stringify(data.rejected,null,2):'None';
 }
+function currentMode(){return $('liveToggle').checked?'live':'mock';}
+function updateModeNote(){
+  const live=$('liveToggle').checked;
+  lastMode=live?'live':'mock';
+  $('liveWarning').classList.toggle('show',live);
+  $('modeNote').textContent=live
+    ? 'Mode: live — notice text will be sent to Gemini via the server (server-side key only). Use synthetic text only.'
+    : 'Mode: mock (deterministic, no API key needed). Turn on Live Gemini mode above to use Gemini extraction via the server.';
+}
+function setBusy(busy){
+  $('analyzeBtn').disabled=busy;
+  $('sampleBtn').disabled=busy;
+  $('analyzeBtn').textContent=busy?'Analysing…':'Analyse notices';
+}
+$('liveToggle').addEventListener('change',updateModeNote);
+$('searchInput').addEventListener('input',()=>{filterState.query=$('searchInput').value;applyFilters();});
+$('courseChips').addEventListener('click',e=>{
+  const btn=e.target.closest('button[data-course]');
+  if(!btn) return;
+  filterState.course=btn.getAttribute('data-course');
+  applyFilters();
+});
+$('conflictsToggle').onclick=()=>{filterState.conflictsOnly=!filterState.conflictsOnly;applyFilters();};
+$('viewListBtn').onclick=()=>{filterState.view='list';applyFilters();};
+$('viewGroupedBtn').onclick=()=>{filterState.view='grouped';applyFilters();};
+$('results').addEventListener('click',async e=>{
+  const btn=e.target.closest('button[data-copy-index]');
+  if(!btn) return;
+  const d=lastFiltered[Number(btn.getAttribute('data-copy-index'))];
+  if(!d) return;
+  const text=d.citation||'';
+  try{
+    await navigator.clipboard.writeText(text);
+  }catch(err){
+    const ta=document.createElement('textarea');ta.value=text;document.body.appendChild(ta);ta.select();
+    try{document.execCommand('copy');}catch(_){/* clipboard unavailable */}
+    ta.remove();
+  }
+  const old=btn.textContent;btn.textContent='Copied';btn.disabled=true;
+  setTimeout(()=>{btn.textContent=old;btn.disabled=false;},1500);
+});
 $('analyzeBtn').onclick=async()=>{
   const raw=$('notices').value.trim();
   if(!raw){showError('Paste at least one notice first.');return;}
   const parts=raw.split(/\n---\n/);
   const notices=parts.map((text,i)=>({id:'N'+(i+1),source_type:'text',text:text.trim()})).filter(n=>n.text);
+  lastMode=currentMode();
+  setBusy(true);
   try{
-    const data=await fetchJson('/analyze?mode=mock&reference_date=2026-12-12',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({notices})});
+    const data=await fetchJson('/analyze?mode='+lastMode+'&reference_date=2026-12-12',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({notices})});
     if(data)render(data);
   }catch(e){showError('Could not reach the server.');}
+  finally{setBusy(false);}
 };
 $('sampleBtn').onclick=async()=>{
+  lastMode='mock';
+  setBusy(true);
   try{
     const data=await fetchJson('/demo');
     if(data)render(data);
   }catch(e){showError('Could not reach the server.');}
+  finally{setBusy(false);}
 };
 $('evalBtn').onclick=async()=>{
   document.getElementById('evalSection').hidden=false;
@@ -114,13 +369,15 @@ $('evalBtn').onclick=async()=>{
   }catch(e){$('evalOut').textContent='Could not reach the server.';}
 };
 $('fileInput').onchange=async(e)=>{
-  const fd=new FormData();for(const f of e.target.files)fd.append('files',f);fd.append('mode','mock');fd.append('reference_date','2026-12-12');
+  const fd=new FormData();for(const f of e.target.files)fd.append('files',f);fd.append('mode',currentMode());fd.append('reference_date','2026-12-12');
+  lastMode=currentMode();
   e.target.value='';
   try{
     const data=await fetchJson('/analyze',{method:'POST',body:fd});
     if(data)render(data);
   }catch(e){showError('Could not reach the server.');}
 };
+updateModeNote();
 </script>
 </body>
 </html>
