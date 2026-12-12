@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NoticeLedger — deadlines you can audit</title>
+<style>
+:root{--bg:#0f172a;--card:#ffffff;--ink:#0f172a;--muted:#64748b;--line:#e2e8f0;--accent:#2563eb;--warn:#b45309;--bad:#b91c1c;--ok:#15803d}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#f1f5f9;color:var(--ink)}
+header{background:var(--bg);color:#fff;padding:28px 20px}header h1{margin:0 0 6px;font-size:28px}header p{margin:0;color:#cbd5e1;max-width:760px}
+main{max-width:980px;margin:0 auto;padding:20px}section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px;margin-bottom:16px}
+label{font-weight:600;display:block;margin-bottom:6px}textarea{width:100%;min-height:130px;padding:10px;border:1px solid var(--line);border-radius:8px;font:inherit}
+button{background:var(--accent);color:#fff;border:0;border-radius:8px;padding:10px 16px;font-weight:600;cursor:pointer;margin-right:8px}
+button.secondary{background:#e2e8f0;color:var(--ink)}small{color:var(--muted)}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:top;font-size:14px}
+.badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:700}
+.conflict{background:#fee2e2;color:var(--bad)}.change{background:#fef3c7;color:var(--warn)}.soon{background:#fef3c7;color:var(--warn)}
+cite{display:block;color:var(--muted);font-size:12px;margin-top:4px}.unver{color:var(--warn)}pre{white-space:pre-wrap;background:#f8fafc;padding:12px;border-radius:8px;overflow:auto}
+</style>
+</head>
+<body>
+<header>
+  <h1>NoticeLedger</h1>
+  <p>Messy university notices in. One auditable deadline ledger out. Every deadline cites its exact source line. Conflicts are computed in code — no deadline is ever invented.</p>
+</header>
+<main>
+  <section>
+    <label for="notices">Paste notices (separate notices with a line containing only ---)</label>
+    <textarea id="notices" placeholder="Paste a notice here, e.g. The CSE 201 final exam will be held on 18 December 2026 at 10:00 AM in Room 301."></textarea>
+    <p><small>Synthetic/sample data only for the demo. Uploads are processed in memory and never stored. No login, no database.</small></p>
+    <p>
+      <button id="analyzeBtn">Analyse notices</button>
+      <button id="sampleBtn" class="secondary">Try sample notices</button>
+      <button id="evalBtn" class="secondary">Show evaluation</button>
+      <input type="file" id="fileInput" accept=".txt,.pdf" multiple>
+    </p>
+    <p><small>Mode: mock (deterministic, no API key). Live Gemini mode is available via the API with a server-side key only.</small></p>
+  </section>
+  <section id="results" hidden>
+    <h2>Ledger</h2>
+    <p id="counts"></p>
+    <div id="findings"></div>
+    <table><thead><tr><th>Event</th><th>Due</th><th>Room / link</th><th>Actor</th><th>Source &amp; citation</th></tr></thead><tbody id="ledgerBody"></tbody></table>
+    <h3>Unverifiable notices</h3>
+    <p id="unverifiable" class="unver"></p>
+    <h3>Rejected deadlines</h3>
+    <pre id="rejected">None</pre>
+  </section>
+  <section id="evalSection" hidden>
+    <h2>Evaluation (12 synthetic notices)</h2>
+    <pre id="evalOut"></pre>
+  </section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+function render(data){
+  document.getElementById('results').hidden=false;
+  $('counts').textContent=`Notices: ${data.counts.notices} · Deadlines: ${data.counts.deadlines} · Conflicts: ${data.counts.conflicts} · Changes: ${data.counts.changes} · Unverifiable: ${data.counts.unverifiable}`;
+  $('findings').innerHTML=data.findings.map(f=>`<p><span class="badge ${f.type==='CONFLICT'?'conflict':'change'}">${f.type}</span> ${f.message}</p>`).join('')||'<p>No conflicts or changes.</p>';
+  $('ledgerBody').innerHTML=data.ledger.map(d=>`<tr><td>${d.event}${d.due_soon?' <span class="badge soon">DUE IN 48H</span>':''}</td><td>${d.due_date}${d.due_time?' '+d.due_time:''}</td><td>${d.room_or_link||'—'}${d.fee?' · '+d.fee:''}</td><td>${d.actor}</td><td>${d.source_notice_id}<cite>“${d.citation}”</cite></td></tr>`).join('');
+  $('unverifiable').textContent=data.unverifiable.map(u=>`${u.notice_id}: ${u.reason}`).join('\n')||'None';
+  $('rejected').textContent=data.rejected.length?JSON.stringify(data.rejected,null,2):'None';
+}
+$('analyzeBtn').onclick=async()=>{
+  const raw=$('notices').value.trim();
+  if(!raw){alert('Paste at least one notice.');return;}
+  const parts=raw.split(/\n---\n/);
+  const notices=parts.map((text,i)=>({id:'N'+(i+1),source_type:'text',text:text.trim()})).filter(n=>n.text);
+  const res=await fetch('/analyze?mode=mock&reference_date=2026-12-12',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({notices})});
+  render(await res.json());
+};
+$('sampleBtn').onclick=async()=>{const res=await fetch('/demo');render(await res.json());};
+$('evalBtn').onclick=async()=>{document.getElementById('evalSection').hidden=false;const res=await fetch('/evaluation');$('evalOut').textContent=JSON.stringify(await res.json(),null,2);};
+$('fileInput').onchange=async(e)=>{
+  const fd=new FormData();for(const f of e.target.files)fd.append('files',f);fd.append('mode','mock');fd.append('reference_date','2026-12-12');
+  const res=await fetch('/analyze',{method:'POST',body:fd});render(await res.json());
+};
+</script>
+</body>
+</html>

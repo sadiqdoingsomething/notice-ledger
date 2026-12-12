@@ -1,0 +1,14 @@
+# Secrets and local artefacts — never commit these.
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+evaluation_results.json
+*.log
+.DS_Store

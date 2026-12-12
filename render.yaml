@@ -1,0 +1,9 @@
+services:
+  - type: web
+    name: notice-ledger
+    env: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: GEMINI_API_KEY
+        sync: false

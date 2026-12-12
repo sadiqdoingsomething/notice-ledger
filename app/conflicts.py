@@ -1,0 +1,134 @@
+"""Deterministic conflict / change / duplicate engine. No LLM involved.
+
+Deadlines are grouped by a normalised event key (course + type). Within a
+group, sorted by the order the notices were supplied:
+  * CONFLICT — same event, two different dates, or two different rooms.
+  * CHANGE   — a later notice supersedes an earlier one on date or room.
+  * DUPLICATE — same event, date and room already seen.
+"""
+from __future__ import annotations
+
+import re
+
+from .dates import translate_bangla
+
+_TYPE_KEYWORDS = [
+    ("fee", "fee"),
+    ("lab", "lab"),
+    ("assignment", "assignment"),
+    ("quiz", "quiz"),
+    ("viva", "viva"),
+    ("exam", "exam"),
+    ("lecture", "lecture"),
+    ("no classes", "holiday"),
+    ("holiday", "holiday"),
+]
+
+
+def _type_token(event: str) -> str:
+    t = translate_bangla(event).lower()
+    for keyword, token in _TYPE_KEYWORDS:
+        if keyword in t:
+            return token
+    # Fallback: first meaningful word.
+    words = re.findall(r"[a-z]+", t)
+    return words[0] if words else "event"
+
+
+def normalize_event_key(event: str) -> str:
+    t = translate_bangla(event)
+    m = re.search(r"\b([A-Za-z]{2,4})\s*(\d{3})\b", t)
+    token = _type_token(event)
+    if m:
+        return f"{m.group(1).lower()}{m.group(2)}_{token}"
+    return token
+
+
+def _norm_room(room: str | None) -> str | None:
+    if not room:
+        return None
+    r = re.sub(r"\s+", " ", room.strip().upper())
+    r = r.replace("LAB -", "LAB-").replace("LAB -", "LAB-")
+    return r or None
+
+
+def detect_findings(deadlines: list[dict]) -> list[dict]:
+    """deadlines: validated deadline dicts in input order. Returns findings."""
+    groups: dict[str, list[dict]] = {}
+    for d in deadlines:
+        groups.setdefault(normalize_event_key(d["event"]), []).append(d)
+
+    findings: list[dict] = []
+    for key, group in groups.items():
+        event = group[0]["event"]
+        notice_ids = [d.get("source_notice_id", "") for d in group]
+
+        dates = sorted({d["due_date"] for d in group})
+        if len(dates) > 1:
+            findings.append({
+                "type": "CONFLICT", "event_key": key, "event": event,
+                "field": "due_date", "values": dates, "notice_ids": notice_ids,
+                "message": f"{event}: conflicting dates {', '.join(dates)}.",
+            })
+        rooms = sorted({_norm_room(d.get("room_or_link")) for d in group if d.get("room_or_link")})
+        if len(rooms) > 1:
+            # Display values in original casing, sorted by normalised form.
+            display = sorted({d["room_or_link"] for d in group if d.get("room_or_link")},
+                             key=lambda r: _norm_room(r) or "")
+            findings.append({
+                "type": "CONFLICT", "event_key": key, "event": event,
+                "field": "room_or_link", "values": display, "notice_ids": notice_ids,
+                "message": f"{event}: conflicting rooms {', '.join(display)}.",
+            })
+
+        seen: list[dict] = []
+        for d in group:
+            if seen:
+                prev = seen[-1]
+                changed = []
+                if d["due_date"] != prev["due_date"]:
+                    changed.append("due_date")
+                if _norm_room(d.get("room_or_link")) != _norm_room(prev.get("room_or_link")) and d.get("room_or_link") and prev.get("room_or_link"):
+                    changed.append("room_or_link")
+                if changed:
+                    findings.append({
+                        "type": "CHANGE", "event_key": key, "event": event,
+                        "field": ",".join(changed),
+                        "values": [prev["due_date"], d["due_date"]],
+                        "notice_ids": [prev.get("source_notice_id", ""), d.get("source_notice_id", "")],
+                        "message": f"{event}: {d.get('source_notice_id','')} supersedes {prev.get('source_notice_id','')} ({', '.join(changed)} changed).",
+                    })
+                elif d["due_date"] == prev["due_date"] and _norm_room(d.get("room_or_link")) == _norm_room(prev.get("room_or_link")):
+                    findings.append({
+                        "type": "DUPLICATE", "event_key": key, "event": event,
+                        "field": "due_date,room_or_link", "values": [d["due_date"]],
+                        "notice_ids": [prev.get("source_notice_id", ""), d.get("source_notice_id", "")],
+                        "message": f"{event}: duplicate of {prev.get('source_notice_id','')}.",
+                    })
+            seen.append(d)
+    return findings
+
+
+def build_ledger(deadlines: list[dict], reference_date: str | None = None) -> list[dict]:
+    """Sort by date/time and annotate 48-hour urgency vs reference_date."""
+    from datetime import date as _date
+
+    ref = None
+    if reference_date:
+        try:
+            ref = _date.fromisoformat(reference_date)
+        except ValueError:
+            ref = None
+    if ref is None:
+        ref = _date.today()
+
+    out = []
+    for d in sorted(deadlines, key=lambda x: (x["due_date"], x.get("due_time") or "")):
+        due = _date.fromisoformat(d["due_date"])
+        delta = (due - ref).days
+        item = dict(d)
+        item["event_key"] = normalize_event_key(d["event"])
+        item["due_soon"] = 0 <= delta <= 2
+        item["days_until_due"] = delta
+        out.append(item)
+    return out
