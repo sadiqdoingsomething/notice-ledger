@@ -9,7 +9,7 @@ import json
 from pathlib import Path
 
 from .conflicts import detect_findings, normalize_event_key
-from .dates import find_date, translate_bangla
+from .dates import find_dates, translate_bangla
 from .extract import mock_extract
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -48,12 +48,10 @@ def run_evaluation() -> dict:
     # Invented dates: due_date must be a date present in the citation.
     invented = 0
     for d in deadlines:
-        if find_date(translate_bangla(d["citation"])) is None:
+        from datetime import date as _date
+
+        if _date.fromisoformat(d["due_date"]) not in find_dates(translate_bangla(d["citation"])):
             invented += 1
-        else:
-            from datetime import date as _date
-            if find_date(translate_bangla(d["citation"])) != _date.fromisoformat(d["due_date"]):
-                invented += 1
 
     findings = detect_findings(deadlines)
     conflicts = [f for f in findings if f["type"] == "CONFLICT"]

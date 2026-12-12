@@ -80,9 +80,14 @@ async def gemini_extract(notices: list[dict]) -> list[dict]:
         if resp.status_code != 200:
             raise RuntimeError(f"Gemini API returned status {resp.status_code}")
         try:
+            # Cap the response before parsing: an unbounded model reply
+            # must not be able to exhaust memory via json parsing.
+            content = getattr(resp, "content", None)
+            if isinstance(content, (bytes, bytearray)) and len(content) > 1_000_000:
+                raise RuntimeError("Gemini response was too large")
             data = resp.json()
             text = data["candidates"][0]["content"]["parts"][0]["text"]
-        except (ValueError, KeyError, IndexError, TypeError) as exc:
+        except (ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
             raise RuntimeError("Unexpected Gemini response shape") from exc
         try:
             return _parse_model_text(text)

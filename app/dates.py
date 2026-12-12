@@ -58,11 +58,11 @@ MONTHS = {
 }
 
 _DATE_DMY = re.compile(
-    r"(\d{1,2})\s+(January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\s+(\d{4})",
+    r"(\d{1,2})(?:st|nd|rd|th)?\s+(January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\s*,?\s*(\d{4})",
     re.IGNORECASE,
 )
 _DATE_MDY = re.compile(
-    r"(January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\s+(\d{1,2}),\s+(\d{4})",
+    r"(January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\s+(\d{1,2})(?:st|nd|rd|th)?\s*,?\s*(\d{4})",
     re.IGNORECASE,
 )
 _DATE_ISO = re.compile(r"(\d{4})-(\d{2})-(\d{2})")
@@ -84,36 +84,75 @@ def translate_bangla(text: str) -> str:
     return out
 
 
+def find_dates(text: str) -> list[date]:
+    """Return every real calendar date found in *text*, in text order.
+
+    All patterns are scanned and matches are ordered by their position,
+    so the first date *in the text* wins (previously the DMY pattern was
+    tried first wherever it appeared, even after an earlier ISO date).
+    Matches that fail ``datetime.date`` (e.g. 31 April) are skipped
+    instead of aborting the search, and overlapping matches are kept
+    only once.
+    """
+    t = translate_bangla(text)
+    found: list[tuple[int, int, date]] = []
+    patterns = [
+        (_DATE_DMY, lambda m: (int(m.group(1)), MONTHS[m.group(2).lower()], int(m.group(3)))),
+        (_DATE_MDY, lambda m: (int(m.group(2)), MONTHS[m.group(1).lower()], int(m.group(3)))),
+        (_DATE_ISO, lambda m: (int(m.group(3)), int(m.group(2)), int(m.group(1)))),
+        (_DATE_NUM, lambda m: (int(m.group(1)), int(m.group(2)), int(m.group(3)))),
+    ]
+    for regex, build in patterns:
+        for m in regex.finditer(t):
+            try:
+                day, mon, year = build(m)
+                found.append((m.start(), m.end(), date(year, mon, day)))
+            except (ValueError, KeyError):
+                continue
+    found.sort(key=lambda item: (item[0], item[1]))
+    out: list[date] = []
+    seen: list[tuple[int, int]] = []
+    for start, end, d in found:
+        if any(start < e and s < end for s, e in seen):
+            continue
+        seen.append((start, end))
+        out.append(d)
+    return out
+
+
 def find_date(text: str) -> date | None:
     """Return the first real calendar date found in *text*, or None."""
+    dates = find_dates(text)
+    return dates[0] if dates else None
+
+
+def find_date_spans(text: str) -> list[tuple[date, int, int]]:
+    """Like :func:`find_dates`, but with (date, start, end) spans in the
+    Bangla-translated text, for splitting a segment around its dates."""
     t = translate_bangla(text)
-    m = _DATE_DMY.search(t)
-    if m:
-        day, mon, year = int(m.group(1)), MONTHS[m.group(2).lower()], int(m.group(3))
-        try:
-            return date(year, mon, day)
-        except ValueError:
-            return None
-    m = _DATE_MDY.search(t)
-    if m:
-        mon, day, year = MONTHS[m.group(1).lower()], int(m.group(2)), int(m.group(3))
-        try:
-            return date(year, mon, day)
-        except ValueError:
-            return None
-    m = _DATE_ISO.search(t)
-    if m:
-        try:
-            return date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
-        except ValueError:
-            return None
-    m = _DATE_NUM.search(t)
-    if m:
-        try:
-            return date(int(m.group(3)), int(m.group(2)), int(m.group(1)))
-        except ValueError:
-            return None
-    return None
+    found: list[tuple[int, int, date]] = []
+    patterns = [
+        (_DATE_DMY, lambda m: (int(m.group(1)), MONTHS[m.group(2).lower()], int(m.group(3)))),
+        (_DATE_MDY, lambda m: (int(m.group(2)), MONTHS[m.group(1).lower()], int(m.group(3)))),
+        (_DATE_ISO, lambda m: (int(m.group(3)), int(m.group(2)), int(m.group(1)))),
+        (_DATE_NUM, lambda m: (int(m.group(1)), int(m.group(2)), int(m.group(3)))),
+    ]
+    for regex, build in patterns:
+        for m in regex.finditer(t):
+            try:
+                day, mon, year = build(m)
+                found.append((m.start(), m.end(), date(year, mon, day)))
+            except (ValueError, KeyError):
+                continue
+    found.sort(key=lambda item: (item[0], item[1]))
+    out: list[tuple[date, int, int]] = []
+    seen: list[tuple[int, int]] = []
+    for start, end, d in found:
+        if any(start < e and s < end for s, e in seen):
+            continue
+        seen.append((start, end))
+        out.append((d, start, end))
+    return out
 
 
 def parse_date_value(value: object) -> date | None:
@@ -144,6 +183,10 @@ def parse_time_value(text: str, original: str = "") -> str | None:
     if minute > 59 or hour > 23:
         return None
     if marker:
+        # A 12-hour marker with a 24-hour hour (e.g. "13:00 PM") is
+        # contradictory; reject it rather than inventing a time.
+        if hour > 12:
+            return None
         marker = marker.upper()
         if marker == "PM" and hour < 12:
             hour += 12

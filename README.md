@@ -79,11 +79,15 @@ Endpoints:
 .venv/bin/python scripts/security_check.py
 ```
 
-29 tests pass: date parsing (including Bangla digits/months), validator
+85 tests pass: date parsing (including Bangla digits/months), validator
 (bad citation / bad date / invented date rejected), conflict engine
 (date, room, change, duplicate), mock extraction, the API endpoints,
-and live-mode failure handling (Gemini timeout / bad JSON / 503 retry
-return a clean 503, never a 500, and never leak the key).
+live-mode failure handling (Gemini timeout / bad JSON / 503 retry
+return a clean 503, never a 500, and never leak the key), and a brutal
+suite (ordinal/MDY date forms, two-date citations, room/lab/month
+lookalikes, cross-segment leakage, malformed bodies and uploads,
+oversized requests, and a 2,000-payload fuzz with zero crashes,
+zero 500s and zero invented dates).
 
 ## Environment variables / secrets — read this before deploying
 

@@ -28,38 +28,107 @@ FRONTEND = ROOT / "frontend" / "index.html"
 app = FastAPI(title="NoticeLedger", version="1.0.0")
 
 
+@app.middleware("http")
+async def _security_headers(request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return response
+
+
+MAX_BODY_BYTES = 5_000_000
+MAX_FILE_BYTES = 2_000_000
+MAX_NOTICES = 20
+MAX_TEXT_CHARS = 8000
+
+# Only these RuntimeError messages may reach a client verbatim: they
+# contain a status code or a generic statement, never a key, a request,
+# or model output. Anything else is replaced with a generic message.
+_SAFE_ERROR_PREFIXES = (
+    "GEMINI_API_KEY is not configured",
+    "Gemini API returned status",
+    "Gemini API request failed",
+    "Gemini response was",
+    "Unexpected Gemini response shape",
+    "Live extraction failed",
+)
+
+
+def _safe_error(exc: Exception) -> str:
+    text = str(exc)
+    if any(text.startswith(prefix) for prefix in _SAFE_ERROR_PREFIXES):
+        return text
+    return "Live extraction failed"
+
+
+def _dedupe(deadlines: list[dict]) -> list[dict]:
+    seen: set[tuple] = set()
+    out: list[dict] = []
+    for d in deadlines:
+        key = (d.get("event"), d.get("due_date"), d.get("due_time"),
+               d.get("room_or_link"), d.get("fee"), d.get("source_notice_id"),
+               d.get("citation"))
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(d)
+    return out
+
+
 async def _analyse(notices: list[dict], reference_date: str | None, mode: str = "mock") -> dict:
     # Cap input size: at most 20 notices, 8000 chars each. In-memory only.
-    notices = notices[:20]
-    for n in notices:
-        n["text"] = str(n.get("text") or "")[:8000]
-        n["id"] = str(n.get("id") or "notice")
-        n["source_type"] = str(n.get("source_type") or "text")
+    # Defensive normalisation: a non-dict notice (or a non-string field)
+    # becomes an empty notice instead of crashing the handler.
+    normalised_notices: list[dict] = []
+    for n in notices[:MAX_NOTICES]:
+        if not isinstance(n, dict):
+            normalised_notices.append({"id": "notice", "source_type": "text", "text": ""})
+            continue
+        text = n.get("text")
+        text = text if isinstance(text, str) else str(text or "")
+        nid = n.get("id")
+        nid = nid if isinstance(nid, str) else str(nid or "notice")
+        source_type = n.get("source_type")
+        source_type = source_type if isinstance(source_type, str) else "text"
+        normalised_notices.append({"id": nid, "source_type": source_type, "text": text[:MAX_TEXT_CHARS]})
+    notices = normalised_notices
 
     if mode == "live":
         try:
             raw = await gemini_extract(notices)
-        except RuntimeError:
-            raise
+        except RuntimeError as exc:
+            raise RuntimeError(_safe_error(exc)) from exc
         except Exception as exc:
-            # No live-extraction failure may surface as a 500: the key,
-            # the request, and the model response stay out of the reply.
+            # No live-extraction failure may surface as a 500 or leak
+            # the key, the request, or the model response.
             log.warning("live extraction failed: %s", type(exc).__name__)
             raise RuntimeError("Live extraction failed") from exc
         by_id = {n["id"]: n["text"] for n in notices}
         deadlines, rejected = [], []
         for item in raw:
-            ok, norm, reasons = validate_deadline(item, by_id.get(str(item.get("source_notice_id") or ""), ""))
+            if not isinstance(item, dict):
+                rejected.append({"notice_id": "", "reasons": ["Gemini item is not an object"]})
+                continue
+            try:
+                ok, norm, reasons = validate_deadline(
+                    item, by_id.get(str(item.get("source_notice_id") or ""), ""))
+            except Exception:
+                rejected.append({"notice_id": str(item.get("source_notice_id") or ""),
+                                 "reasons": ["validation failed"]})
+                continue
             if ok and norm:
                 deadlines.append(norm)
             else:
                 rejected.append({"notice_id": str(item.get("source_notice_id") or ""), "reasons": reasons})
+        deadlines = _dedupe(deadlines)
         unverifiable = [
             {"notice_id": n["id"], "reason": "No validated deadline was returned for this notice; no deadline was invented."}
             for n in notices if not any(d["source_notice_id"] == n["id"] for d in deadlines)
         ]
     else:
         deadlines, rejected, unverifiable = mock_extract(notices)
+        deadlines = _dedupe(deadlines)
 
     findings = detect_findings(deadlines)
     ledger = build_ledger(deadlines, reference_date)
@@ -114,10 +183,21 @@ def evaluation():
 
 @app.post("/analyze")
 async def analyze(request: Request, mode: str = "mock", reference_date: str | None = None):
+    # Reject oversized bodies before parsing them into memory.
+    content_length = request.headers.get("content-length")
+    if content_length is not None:
+        try:
+            if int(content_length) > MAX_BODY_BYTES:
+                return JSONResponse({"detail": "Request body too large."}, status_code=400)
+        except ValueError:
+            return JSONResponse({"detail": "Invalid Content-Length."}, status_code=400)
     content_type = request.headers.get("content-type", "")
     notices: list[dict] = []
     if "multipart/form-data" in content_type:
-        form = await request.form()
+        try:
+            form = await request.form()
+        except Exception:
+            return JSONResponse({"detail": "Invalid multipart data."}, status_code=400)
         if "mode" in form:
             mode = str(form["mode"])
         if "reference_date" in form:
@@ -125,9 +205,11 @@ async def analyze(request: Request, mode: str = "mock", reference_date: str | No
         # Duck-type file parts: Starlette's form parser returns a different
         # UploadFile class than fastapi.UploadFile, so isinstance() is False.
         files = [v for _k, v in form.multi_items() if hasattr(v, "filename")]
-        for idx, item in enumerate(files):
+        for idx, item in enumerate(files[:MAX_NOTICES]):
             if hasattr(item, "read"):
                 data = await item.read()  # in-memory only; never written to disk
+                if len(data) > MAX_FILE_BYTES:
+                    return JSONResponse({"detail": "Uploaded file is too large."}, status_code=400)
                 filename = item.filename or f"upload-{idx}"
                 if filename.lower().endswith(".pdf"):
                     try:
@@ -139,14 +221,20 @@ async def analyze(request: Request, mode: str = "mock", reference_date: str | No
                         return JSONResponse({"detail": "Could not extract text from PDF."}, status_code=400)
                 else:
                     text = data.decode("utf-8", errors="ignore")
-                notices.append({"id": Path(filename).stem or f"upload-{idx}", "source_type": "file", "text": text})
-        if not notices and "notices" in form:
+                stem = Path(filename).stem[:100] or f"upload-{idx}"
+                notices.append({"id": stem, "source_type": "file", "text": text})
+        # A "notices" JSON field is honoured alongside files (never
+        # silently dropped, never silently overriding the files).
+        if "notices" in form:
             try:
-                notices = json.loads(str(form["notices"]))
+                field_notices = json.loads(str(form["notices"]))
             except (ValueError, TypeError):
                 return JSONResponse({"detail": "Field 'notices' must be valid JSON."}, status_code=400)
-            if not isinstance(notices, list):
+            if not isinstance(field_notices, list):
                 return JSONResponse({"detail": "Field 'notices' must be a list."}, status_code=400)
+            if any(not isinstance(item, dict) for item in field_notices):
+                return JSONResponse({"detail": "Field 'notices' must be a list of objects."}, status_code=400)
+            notices.extend(field_notices)
     else:
         try:
             body = await request.json()
@@ -158,11 +246,22 @@ async def analyze(request: Request, mode: str = "mock", reference_date: str | No
         mode = body.get("mode", mode)
         reference_date = body.get("reference_date", reference_date)
 
+    if not isinstance(notices, list):
+        return JSONResponse({"detail": "Field 'notices' must be a list."}, status_code=400)
+    if any(not isinstance(item, dict) for item in notices):
+        return JSONResponse({"detail": "Field 'notices' must be a list of objects."}, status_code=400)
     if not notices:
         return JSONResponse({"detail": "No notices provided."}, status_code=400)
-    if mode not in ("mock", "live"):
+    if not isinstance(mode, str) or mode not in ("mock", "live"):
         return JSONResponse({"detail": "mode must be 'mock' or 'live'."}, status_code=400)
+    if reference_date is not None and not isinstance(reference_date, str):
+        return JSONResponse({"detail": "reference_date must be a string."}, status_code=400)
     try:
         return await _analyse(notices, reference_date, mode=mode)
     except RuntimeError as exc:
-        return JSONResponse({"detail": str(exc)}, status_code=503)
+        return JSONResponse({"detail": _safe_error(exc)}, status_code=503)
+    except Exception as exc:
+        # No input may surface as a 500; log only the exception type,
+        # never the notice text or any secret.
+        log.warning("analysis failed: %s", type(exc).__name__)
+        return JSONResponse({"detail": "Analysis failed."}, status_code=503)

@@ -25,30 +25,49 @@ _TYPE_KEYWORDS = [
 ]
 
 
+_BLOCKED_COURSE_WORDS = {
+    "ROOM", "LAB", "JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL",
+    "AUG", "SEP", "SEPT", "OCT", "NOV", "DEC",
+}
+
+
+def _course_code(event: str) -> str | None:
+    """First course code in *event*, skipping room/lab/month lookalikes."""
+    t = translate_bangla(event)
+    for m in re.finditer(r"\b([A-Za-z]{2,4})\s*(\d{3})\b", t):
+        if m.group(1).upper() in _BLOCKED_COURSE_WORDS:
+            continue
+        return f"{m.group(1).lower()}{m.group(2)}"
+    return None
+
+
 def _type_token(event: str) -> str:
     t = translate_bangla(event).lower()
     for keyword, token in _TYPE_KEYWORDS:
         if keyword in t:
             return token
-    # Fallback: first meaningful word.
+    # Fallback: a generic token, never the course code itself ("cse").
+    if _course_code(event):
+        return "general"
     words = re.findall(r"[a-z]+", t)
     return words[0] if words else "event"
 
 
 def normalize_event_key(event: str) -> str:
-    t = translate_bangla(event)
-    m = re.search(r"\b([A-Za-z]{2,4})\s*(\d{3})\b", t)
     token = _type_token(event)
-    if m:
-        return f"{m.group(1).lower()}{m.group(2)}_{token}"
+    code = _course_code(event)
+    if code:
+        return f"{code}_{token}"
     return token
 
 
 def _norm_room(room: str | None) -> str | None:
     if not room:
         return None
-    r = re.sub(r"\s+", " ", room.strip().upper())
-    r = r.replace("LAB -", "LAB-").replace("LAB -", "LAB-")
+    # "Room 301", "Room301", "room  301" and "Lab-1"/"Lab 1"/"Lab1"
+    # are the same room; normalise away case, spaces and hyphens.
+    r = re.sub(r"[\s\-]+", "", room.strip().upper())
+    r = r.strip(".,;")
     return r or None
 
 
@@ -56,6 +75,8 @@ def detect_findings(deadlines: list[dict]) -> list[dict]:
     """deadlines: validated deadline dicts in input order. Returns findings."""
     groups: dict[str, list[dict]] = {}
     for d in deadlines:
+        if not isinstance(d, dict) or not d.get("event") or not d.get("due_date"):
+            continue
         groups.setdefault(normalize_event_key(d["event"]), []).append(d)
 
     findings: list[dict] = []
@@ -91,10 +112,14 @@ def detect_findings(deadlines: list[dict]) -> list[dict]:
                 if _norm_room(d.get("room_or_link")) != _norm_room(prev.get("room_or_link")) and d.get("room_or_link") and prev.get("room_or_link"):
                     changed.append("room_or_link")
                 if changed:
+                    if "due_date" in changed:
+                        values = [prev["due_date"], d["due_date"]]
+                    else:
+                        values = [prev.get("room_or_link"), d.get("room_or_link")]
                     findings.append({
                         "type": "CHANGE", "event_key": key, "event": event,
                         "field": ",".join(changed),
-                        "values": [prev["due_date"], d["due_date"]],
+                        "values": values,
                         "notice_ids": [prev.get("source_notice_id", ""), d.get("source_notice_id", "")],
                         "message": f"{event}: {d.get('source_notice_id','')} supersedes {prev.get('source_notice_id','')} ({', '.join(changed)} changed).",
                     })
@@ -117,15 +142,19 @@ def build_ledger(deadlines: list[dict], reference_date: str | None = None) -> li
     if reference_date:
         try:
             ref = _date.fromisoformat(reference_date)
-        except ValueError:
+        except (ValueError, TypeError, AttributeError):
             ref = None
     if ref is None:
         ref = _date.today()
 
     out = []
     for d in sorted(deadlines, key=lambda x: (x["due_date"], x.get("due_time") or "")):
-        due = _date.fromisoformat(d["due_date"])
-        delta = (due - ref).days
+        try:
+            due = _date.fromisoformat(d["due_date"])
+            delta = (due - ref).days
+        except (ValueError, TypeError, AttributeError, KeyError):
+            delta = 0
+            due = ref
         item = dict(d)
         item["event_key"] = normalize_event_key(d["event"])
         item["due_soon"] = 0 <= delta <= 2
