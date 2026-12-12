@@ -13,9 +13,9 @@ import re
 from .dates import find_date_spans, parse_time_value, translate_bangla
 from .validate import validate_deadline
 
-_COURSE_RE = re.compile(r"\b([A-Za-z]{2,4})\s*(\d{3})\b")
-_ROOM_RE = re.compile(r"\b(Room\s*\d+|Lab-?\s*\d+|Auditorium)\b", re.IGNORECASE)
-_FEE_RE = re.compile(r"(?:Tk|BDT|৳)\s*([\d,]+)", re.IGNORECASE)
+_COURSE_RE = re.compile(r"\b([A-Za-z]{2,4})\s*(\d{3,4})([A-Za-z])?\b")
+_ROOM_RE = re.compile(r"\b(Room\s*\d+[A-Za-z]?|Lab-?\s*\d+|Auditorium|Gallery\s*\d+)\b", re.IGNORECASE)
+_FEE_RE = re.compile(r"(?:Tk|BDT|৳)\s*([\d,]+(?:\.\d+)?)", re.IGNORECASE)
 # Words that look like course codes but are not: room/lab labels and
 # month abbreviations ("Room 301", "Lab 301", "Dec 201") must never
 # become a course, an event prefix, or an actor.
@@ -51,7 +51,8 @@ def _course(translated: str) -> str | None:
         word = m.group(1).upper()
         if word in _BLOCKED_COURSE_WORDS:
             continue
-        return f"{word} {m.group(2)}"
+        suffix = (m.group(3) or "").upper()
+        return f"{word} {m.group(2)}{suffix}"
     return None
 
 
@@ -86,7 +87,6 @@ def _infer_event(translated: str, segment: str) -> str:
                                   "september", "october", "november", "december",
                                   "jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec"}
              and not w.isdigit()]
-    words = [w for w in words if not w.isdigit()]
     return " ".join(words[:4]).title().strip(" .") or "Notice"
 
 
@@ -109,7 +109,8 @@ def _find_room(translated: str) -> str | None:
             continue
         room = re.sub(r"\s+", " ", m.group(1).strip())
         room = re.sub(r"Lab-?\s*(\d+)", r"Lab-\1", room, flags=re.IGNORECASE)
-        room = re.sub(r"Room\s*(\d+)", r"Room \1", room, flags=re.IGNORECASE)
+        room = re.sub(r"Room\s*(\d+[A-Za-z]?)", r"Room \1", room, flags=re.IGNORECASE)
+        room = re.sub(r"Gallery\s*(\d+)", r"Gallery \1", room, flags=re.IGNORECASE)
         return room[0].upper() + room[1:] if room else room
     return None
 
@@ -136,16 +137,18 @@ def mock_extract_notice(notice: dict) -> tuple[list[dict], list[dict]]:
         stripped = _ISSUED_PREFIX_RE.sub("", trans, count=1) if trans.strip().lower().startswith("issued") else trans
         if stripped.strip():
             usable.append((seg, stripped))
-    # One pass over dates. Time/room/fee stated in a dateless sentence
-    # are attributed afterwards to the nearest deadline that lacks
-    # that field (preceding deadline first), never broadcast to all.
+    # One pass over dates. Time/room stated in a dateless sentence are
+    # attributed afterwards to the nearest deadline that lacks that
+    # field (preceding deadline first), never broadcast to all. A fee
+    # in a dateless sentence is NOT attributed: with no date of its own
+    # it belongs to no identifiable deadline, and attaching it to a
+    # neighbouring exam would invent an association.
     spans_per_segment = [find_date_spans(trans) for _seg, trans in usable]
-    clarifications: list[tuple[int, str | None, str | None, str | None]] = []
+    clarifications: list[tuple[int, str | None, str | None]] = []
     for seg_idx, ((_seg, translated), spans) in enumerate(zip(usable, spans_per_segment)):
         if not spans:
             clarifications.append((seg_idx, parse_time_value(translated, _seg),
-                                   _find_room(translated),
-                                   (f"Tk {_FEE_RE.search(translated).group(1)}" if _FEE_RE.search(translated) else None)))
+                                   _find_room(translated)))
     # Deadlines are emitted in segment order; record each one's
     # segment so clarifications can be attributed by proximity.
     deadline_seg: list[int] = []
@@ -197,15 +200,31 @@ def mock_extract_notice(notice: dict) -> tuple[list[dict], list[dict]]:
                 deadline_seg.append(seg_idx)
             else:
                 rejected.append({"notice_id": notice_id, "raw": raw, "reasons": reasons})
+    # Merge duplicate restatements of the same date in the same
+    # segment ("18 December 2026 (2026-12-18)"): keep the first
+    # deadline, filling any missing time/room/fee from the duplicate.
+    merged: list[dict] = []
+    merged_seg: list[int] = []
+    for d, s in zip(deadlines, deadline_seg):
+        key = (d["source_notice_id"], d["citation"], d["due_date"])
+        existing = next((m for m in merged if (m["source_notice_id"], m["citation"], m["due_date"]) == key), None)
+        if existing is None:
+            merged.append(d)
+            merged_seg.append(s)
+        else:
+            for field in ("due_time", "room_or_link", "fee"):
+                if existing.get(field) in (None, "") and d.get(field):
+                    existing[field] = d[field]
+    deadlines, deadline_seg = merged, merged_seg
     # Attribute each dateless clarification to the nearest deadline
     # that lacks that field: preceding deadlines first (nearest back),
     # then following deadlines. Never overwrite a field already set.
-    for seg_idx, clar_time, clar_room, clar_fee in clarifications:
-        if clar_time is None and clar_room is None and clar_fee is None:
+    for seg_idx, clar_time, clar_room in clarifications:
+        if clar_time is None and clar_room is None:
             continue
         ordered = [i for i, s in enumerate(deadline_seg) if s < seg_idx]
         ordered = ordered[::-1] + [i for i, s in enumerate(deadline_seg) if s > seg_idx]
-        for field, value in (("due_time", clar_time), ("room_or_link", clar_room), ("fee", clar_fee)):
+        for field, value in (("due_time", clar_time), ("room_or_link", clar_room)):
             if value is None:
                 continue
             for i in ordered:

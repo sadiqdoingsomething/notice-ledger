@@ -9,6 +9,7 @@ group, sorted by the order the notices were supplied:
 from __future__ import annotations
 
 import re
+from datetime import date as _date
 
 from .dates import translate_bangla
 
@@ -34,10 +35,10 @@ _BLOCKED_COURSE_WORDS = {
 def _course_code(event: str) -> str | None:
     """First course code in *event*, skipping room/lab/month lookalikes."""
     t = translate_bangla(event)
-    for m in re.finditer(r"\b([A-Za-z]{2,4})\s*(\d{3})\b", t):
+    for m in re.finditer(r"\b([A-Za-z]{2,4})\s*(\d{3,4})([A-Za-z])?\b", t):
         if m.group(1).upper() in _BLOCKED_COURSE_WORDS:
             continue
-        return f"{m.group(1).lower()}{m.group(2)}"
+        return f"{m.group(1).lower()}{m.group(2)}{(m.group(3) or '').lower()}"
     return None
 
 
@@ -65,8 +66,10 @@ def _norm_room(room: str | None) -> str | None:
     if not room:
         return None
     # "Room 301", "Room301", "room  301" and "Lab-1"/"Lab 1"/"Lab1"
-    # are the same room; normalise away case, spaces and hyphens.
+    # are the same room; normalise away case, spaces and hyphens, and
+    # leading zeros in numbers ("Lab-01" is "Lab-1").
     r = re.sub(r"[\s\-]+", "", room.strip().upper())
+    r = re.sub(r"\d+", lambda m: str(int(m.group(0))), r)
     r = r.strip(".,;")
     return r or None
 
@@ -106,16 +109,21 @@ def detect_findings(deadlines: list[dict]) -> list[dict]:
         for d in group:
             if seen:
                 prev = seen[-1]
-                changed = []
+                changed: list[str] = []
+                values: list = []
                 if d["due_date"] != prev["due_date"]:
                     changed.append("due_date")
-                if _norm_room(d.get("room_or_link")) != _norm_room(prev.get("room_or_link")) and d.get("room_or_link") and prev.get("room_or_link"):
+                    values += [prev["due_date"], d["due_date"]]
+                if _norm_room(d.get("room_or_link")) != _norm_room(prev.get("room_or_link")) and (d.get("room_or_link") or prev.get("room_or_link")):
                     changed.append("room_or_link")
+                    values += [prev.get("room_or_link"), d.get("room_or_link")]
+                if d.get("due_time") != prev.get("due_time"):
+                    changed.append("due_time")
+                    values += [prev.get("due_time"), d.get("due_time")]
+                if d.get("fee") != prev.get("fee"):
+                    changed.append("fee")
+                    values += [prev.get("fee"), d.get("fee")]
                 if changed:
-                    if "due_date" in changed:
-                        values = [prev["due_date"], d["due_date"]]
-                    else:
-                        values = [prev.get("room_or_link"), d.get("room_or_link")]
                     findings.append({
                         "type": "CHANGE", "event_key": key, "event": event,
                         "field": ",".join(changed),
@@ -136,8 +144,6 @@ def detect_findings(deadlines: list[dict]) -> list[dict]:
 
 def build_ledger(deadlines: list[dict], reference_date: str | None = None) -> list[dict]:
     """Sort by date/time and annotate 48-hour urgency vs reference_date."""
-    from datetime import date as _date
-
     ref = None
     if reference_date:
         try:
@@ -153,13 +159,15 @@ def build_ledger(deadlines: list[dict], reference_date: str | None = None) -> li
             continue
         try:
             due = _date.fromisoformat(str(d.get("due_date") or ""))
-            delta = (due - ref).days
+            delta: int | None = (due - ref).days
         except (ValueError, TypeError, AttributeError):
-            delta = 0
-            due = ref
+            # An unparseable date is never "due soon": report no
+            # distance rather than inventing one (previously delta=0
+            # made garbage dates look due today).
+            delta = None
         item = dict(d)
         item["event_key"] = normalize_event_key(str(d.get("event") or ""))
-        item["due_soon"] = 0 <= delta <= 2
+        item["due_soon"] = delta is not None and 0 <= delta <= 2
         item["days_until_due"] = delta
         out.append(item)
     return out

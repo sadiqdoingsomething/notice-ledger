@@ -37,6 +37,8 @@ Notices (JSON): """
 
 
 def _parse_model_text(text: str) -> list[dict]:
+    if not isinstance(text, str):
+        raise RuntimeError("Gemini response was not valid JSON")
     text = text.strip()
     if text.startswith("```"):
         text = text.strip("`").strip()

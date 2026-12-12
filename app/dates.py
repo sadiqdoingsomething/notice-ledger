@@ -58,14 +58,19 @@ MONTHS = {
 }
 
 _DATE_DMY = re.compile(
-    r"(\d{1,2})(?:st|nd|rd|th)?\s+(January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\s*,?\s*(\d{4})",
+    r"(\d{1,2})(?:st|nd|rd|th|ই|এ|তম)?\s+(January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\.?\s*,?\s*(\d{4})",
     re.IGNORECASE,
 )
 _DATE_MDY = re.compile(
-    r"(January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\s+(\d{1,2})(?:st|nd|rd|th)?\s*,?\s*(\d{4})",
+    r"(January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\.?\s+(\d{1,2})(?:st|nd|rd|th|ই|এ|তম)?\s*,?\s*(\d{4})",
+    re.IGNORECASE,
+)
+_DATE_DMY_DASH = re.compile(
+    r"(\d{1,2})-(January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\.?-(\d{4})",
     re.IGNORECASE,
 )
 _DATE_ISO = re.compile(r"(\d{4})-(\d{2})-(\d{2})")
+_DATE_YMD_SLASH = re.compile(r"(\d{4})/(\d{1,2})/(\d{1,2})")
 _DATE_NUM = re.compile(r"(\d{1,2})[/-](\d{1,2})[/-](\d{4})")
 _TIME_RE = re.compile(r"(\d{1,2}):(\d{2})\s*(AM|PM|am|pm)?")
 
@@ -93,7 +98,9 @@ def _scan_dates(text: str) -> list[tuple[int, int, date]]:
     patterns = [
         (_DATE_DMY, lambda m: (int(m.group(1)), MONTHS[m.group(2).lower()], int(m.group(3)))),
         (_DATE_MDY, lambda m: (int(m.group(2)), MONTHS[m.group(1).lower()], int(m.group(3)))),
+        (_DATE_DMY_DASH, lambda m: (int(m.group(1)), MONTHS[m.group(2).lower()], int(m.group(3)))),
         (_DATE_ISO, lambda m: (int(m.group(3)), int(m.group(2)), int(m.group(1)))),
+        (_DATE_YMD_SLASH, lambda m: (int(m.group(3)), int(m.group(2)), int(m.group(1)))),
         (_DATE_NUM, lambda m: (int(m.group(1)), int(m.group(2)), int(m.group(3)))),
     ]
     for regex, build in patterns:
@@ -160,10 +167,19 @@ def parse_time_value(text: str, original: str = "") -> str | None:
     'dupur/bikal' to PM. A bare time with no marker is returned as-is.
     """
     combined = f"{text} {original}"
-    m = _TIME_RE.search(translate_bangla(combined))
+    t = translate_bangla(combined)
+    m = _TIME_RE.search(t)
     if not m:
         return None
     hour, minute, marker = int(m.group(1)), int(m.group(2)), m.group(3)
+    if not marker:
+        # A marker that precedes the time ("PM 2:00", Bangla "দুপুর ২:০০"
+        # translated to "PM 2:00") applies to that time. Only a marker
+        # immediately before the match counts, so a marker belonging to
+        # an earlier time in the same text is never borrowed.
+        pre = re.search(r"\b(AM|PM)\s*$", t[: m.start()])
+        if pre:
+            marker = pre.group(1)
     if minute > 59 or hour > 23:
         return None
     if marker:

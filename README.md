@@ -61,12 +61,14 @@ python3 -m venv .venv
 ```
 
 Open http://127.0.0.1:8000 — try "Try sample notices", or paste notices
-separated by a line containing only `---`.
+separated by a line containing only `---`. The homepage also has an
+opt-in Live Gemini mode toggle (default: mock); turning it on sends the
+pasted/uploaded text to Gemini via the server, so use synthetic text only.
 
 Endpoints:
 
 - `GET /health` → `{"status": "ok"}`
-- `GET /demo` → cached sample ledger, works with **no API key**
+- `GET /demo` → sample ledger, works with **no API key**
 - `GET /evaluation` → evaluation scores
 - `GET /samples` → the 12 synthetic sample notices
 - `POST /analyze` → JSON `{notices: [{id, source_type, text}]}` or
@@ -114,7 +116,9 @@ Without a key, the app still works fully in mock/demo mode. Live mode
 
 Built during SourceHacks V1 (11–12 December 2026) as a solo entry by
 Md. Ahnaf Sadiq. Fresh code written for this event; no code reused from
-any prior project. Gemini (Flash) is used only as an optional extraction
+any prior project. This project was built with AI assistance for
+drafting, debugging, and testing; all code and tests were reviewed, run,
+and verified by the author. Gemini (Flash) is used only as an optional extraction
 step in live mode; all dates, citations, conflicts, and changes are
 validated/computed deterministically in Python. The sample notices and
 ground truth are synthetic and were created for this project.
@@ -126,12 +130,12 @@ ground truth are synthetic and were created for this project.
   works when `GEMINI_API_KEY` is set in Render Environment by the
   deployer (never in this repo).
 - A demo video was made from real captures of the live site with
-  AI narration, disclosed on its end card. Upload it as Unlisted
-  before submitting; it is not stored in this repo.
-- Remaining before the deadline (13 Dec 2026, 04:00 Dhaka /
-  12 Dec 2026, 17:00 EST): add the live link, GitHub link, and video
-  link to the Devpost submission and submit. Verify all links open
-  after submitting.
+  AI narration, disclosed on its end card. It is uploaded as Unlisted
+  and linked from the Devpost submission; it is not stored in this repo.
+- The Devpost submission draft is complete (live link, GitHub link,
+  video link, gallery images and captions); submit it from Devpost
+  before the deadline (13 Dec 2026, 04:00 Dhaka / 12 Dec 2026, 17:00
+  EST) and verify all links open after submitting.
 - After judging (19 Dec 2026): delete the Gemini key/project if it
   was created only for this event. Never show the key, `.env`, or
   Render Environment page on screen in a video or screenshot.

@@ -235,10 +235,30 @@ async def analyze(request: Request, mode: str = "mock", reference_date: str | No
                 return JSONResponse({"detail": "Field 'notices' must be a list of objects."}, status_code=400)
             notices.extend(field_notices)
     else:
-        try:
-            body = await request.json()
-        except ValueError:
-            return JSONResponse({"detail": "Request body must be valid JSON."}, status_code=400)
+        # A chunked body has no Content-Length, so the header check
+        # above cannot cap it: stream it with an explicit cap instead
+        # of letting request.json() load an unbounded body into memory.
+        if content_length is None:
+            chunks: list[bytes] = []
+            total = 0
+            oversized = False
+            async for chunk in request.stream():
+                total += len(chunk)
+                if total > MAX_BODY_BYTES:
+                    oversized = True
+                    break
+                chunks.append(chunk)
+            if oversized:
+                return JSONResponse({"detail": "Request body too large."}, status_code=400)
+            try:
+                body = json.loads(b"".join(chunks).decode("utf-8"))
+            except (ValueError, UnicodeDecodeError):
+                return JSONResponse({"detail": "Request body must be valid JSON."}, status_code=400)
+        else:
+            try:
+                body = await request.json()
+            except ValueError:
+                return JSONResponse({"detail": "Request body must be valid JSON."}, status_code=400)
         if not isinstance(body, dict):
             return JSONResponse({"detail": "Request body must be a JSON object with a 'notices' list."}, status_code=400)
         notices = body.get("notices", [])
