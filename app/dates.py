@@ -8,7 +8,7 @@ English ones. A date that is not a real calendar date is rejected by
 from __future__ import annotations
 
 import re
-from datetime import date
+from datetime import date, datetime
 
 BANGLA_DIGITS = str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789")
 
@@ -35,11 +35,24 @@ BANGLA_WORDS = {
     "ল্যাব": "lab",
     "ক্লাস": "class",
     "ফি": "fee",
+    # Suffixed time-of-day forms must precede the bare forms: replacing
+    # "দুপুর" inside "দুপুরে" would leave "PMে" and the PM marker would
+    # never be recognised. Likewise "রাত" (night) is PM and "ভোর"
+    # (dawn) is AM.
+    "সকালে": "AM",
+    "দুপুরে": "PM",
+    "বিকেলে": "PM",
+    "বিকালে": "PM",
+    "সন্ধ্যায়": "PM",
+    "রাতে": "PM",
+    "ভোরে": "AM",
     "সকাল": "AM",
     "দুপুর": "PM",
     "বিকাল": "PM",
     "বিকেল": "PM",
     "সন্ধ্যা": "PM",
+    "রাত": "PM",
+    "ভোর": "AM",
 }
 
 MONTHS = {
@@ -58,11 +71,11 @@ MONTHS = {
 }
 
 _DATE_DMY = re.compile(
-    r"(\d{1,2})(?:st|nd|rd|th|ই|এ|তম)?\s+(January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\.?\s*,?\s*(\d{4})",
+    r"(\d{1,2})(?:st|nd|rd|th|ই|এ|তম|লা|রা|ঠা)?\s+(January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\.?\s*,?\s*(\d{4})",
     re.IGNORECASE,
 )
 _DATE_MDY = re.compile(
-    r"(January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\.?\s+(\d{1,2})(?:st|nd|rd|th|ই|এ|তম)?\s*,?\s*(\d{4})",
+    r"(January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\.?\s+(\d{1,2})(?:st|nd|rd|th|ই|এ|তম|লা|রা|ঠা)?\s*,?\s*(\d{4})",
     re.IGNORECASE,
 )
 _DATE_DMY_DASH = re.compile(
@@ -148,12 +161,17 @@ def find_date_spans(text: str) -> list[tuple[date, int, int]]:
 
 def parse_date_value(value: object) -> date | None:
     """Parse a deadline's due_date value (date, ISO string, or prose date)."""
+    if isinstance(value, datetime):
+        # datetime is a subclass of date; normalise to the calendar date
+        # so a datetime due_date matches the date in its citation.
+        return value.date()
     if isinstance(value, date):
         return value
     if isinstance(value, str):
         s = value.strip()
         try:
-            return date.fromisoformat(s)
+            parsed = date.fromisoformat(s)
+            return parsed.date() if isinstance(parsed, datetime) else parsed
         except ValueError:
             pass
         return find_date(s)

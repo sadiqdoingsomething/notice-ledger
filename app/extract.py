@@ -14,8 +14,11 @@ from .dates import find_date_spans, parse_time_value, translate_bangla
 from .validate import validate_deadline
 
 _COURSE_RE = re.compile(r"\b([A-Za-z]{2,4})\s*(\d{3,4})([A-Za-z])?\b")
-_ROOM_RE = re.compile(r"\b(Room\s*\d+[A-Za-z]?|Lab-?\s*\d+|Auditorium|Gallery\s*\d+)\b", re.IGNORECASE)
-_FEE_RE = re.compile(r"(?:Tk|BDT|৳)\s*([\d,]+(?:\.\d+)?)", re.IGNORECASE)
+# Lab codes may carry a suffix letter ("Lab 12B") and galleries may be
+# hyphenated ("Gallery-2"); the trailing word boundary in the original
+# pattern prevented "Lab 12B" from matching at all.
+_ROOM_RE = re.compile(r"\b(Room\s*\d+[A-Za-z]?|Lab-?\s*\d+[A-Za-z]?|Auditorium|Gallery-?\s*\d+)\b", re.IGNORECASE)
+_FEE_RE = re.compile(r"(?:Tk|BDT|৳)\.?\s*([\d,]+(?:\.\d+)?)", re.IGNORECASE)
 # Words that look like course codes but are not: room/lab labels and
 # month abbreviations ("Room 301", "Lab 301", "Dec 201") must never
 # become a course, an event prefix, or an actor.
@@ -39,8 +42,14 @@ def _segments(text: str) -> list[str]:
         line = line.strip()
         if not line:
             continue
-        for seg in re.split(r"(?<=[.!?।])\s+", line):
-            seg = seg.strip()
+        # Protect abbreviation periods ("Tk. 5000") from sentence
+        # splitting: the period is restored verbatim afterwards, so
+        # citations remain exact substrings of the source text.
+        protected = line
+        for abbr in ("Tk.", "BDT.", "Rs.", "Mr.", "Mrs.", "Dr.", "Prof.", "St.", "No.", "etc."):
+            protected = protected.replace(abbr + " ", abbr[:-1] + "\x00 ")
+        for seg in re.split(r"(?<=[.!?।])\s+", protected):
+            seg = seg.strip().replace("\x00", ".")
             if seg:
                 parts.append(seg)
     return parts
@@ -108,9 +117,9 @@ def _find_room(translated: str) -> str | None:
         if _MONTH_AFTER_ROOM_RE.match(translated[m.end():]):
             continue
         room = re.sub(r"\s+", " ", m.group(1).strip())
-        room = re.sub(r"Lab-?\s*(\d+)", r"Lab-\1", room, flags=re.IGNORECASE)
+        room = re.sub(r"Lab-?\s*(\d+[A-Za-z]?)", r"Lab-\1", room, flags=re.IGNORECASE)
         room = re.sub(r"Room\s*(\d+[A-Za-z]?)", r"Room \1", room, flags=re.IGNORECASE)
-        room = re.sub(r"Gallery\s*(\d+)", r"Gallery \1", room, flags=re.IGNORECASE)
+        room = re.sub(r"Gallery-?\s*(\d+)", r"Gallery \1", room, flags=re.IGNORECASE)
         return room[0].upper() + room[1:] if room else room
     return None
 
@@ -159,7 +168,15 @@ def mock_extract_notice(notice: dict) -> tuple[list[dict], list[dict]]:
             # Clause around this date only: text between neighbouring
             # dates, with leading/trailing connectors trimmed, so a
             # second date's event keyword cannot steal the first date.
+            # For a later date, start after the LAST connector before
+            # it: otherwise the previous date's room ("... Room 301
+            # and quiz on 20 December ...") is attributed to this date.
             lo = spans[idx - 1][2] if idx > 0 else 0
+            if idx > 0:
+                conns = list(re.finditer(r"\b(and|or|then|also)\b", translated[lo:_start],
+                                         flags=re.IGNORECASE))
+                if conns:
+                    lo = lo + conns[-1].end()
             hi = spans[idx + 1][1] if idx + 1 < len(spans) else len(translated)
             clause = translated[lo:hi]
             if idx > 0:
