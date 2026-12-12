@@ -37,7 +37,15 @@ async def _analyse(notices: list[dict], reference_date: str | None, mode: str = 
         n["source_type"] = str(n.get("source_type") or "text")
 
     if mode == "live":
-        raw = await gemini_extract(notices)
+        try:
+            raw = await gemini_extract(notices)
+        except RuntimeError:
+            raise
+        except Exception as exc:
+            # No live-extraction failure may surface as a 500: the key,
+            # the request, and the model response stay out of the reply.
+            log.warning("live extraction failed: %s", type(exc).__name__)
+            raise RuntimeError("Live extraction failed") from exc
         by_id = {n["id"]: n["text"] for n in notices}
         deadlines, rejected = [], []
         for item in raw:
@@ -133,9 +141,19 @@ async def analyze(request: Request, mode: str = "mock", reference_date: str | No
                     text = data.decode("utf-8", errors="ignore")
                 notices.append({"id": Path(filename).stem or f"upload-{idx}", "source_type": "file", "text": text})
         if not notices and "notices" in form:
-            notices = json.loads(str(form["notices"]))
+            try:
+                notices = json.loads(str(form["notices"]))
+            except (ValueError, TypeError):
+                return JSONResponse({"detail": "Field 'notices' must be valid JSON."}, status_code=400)
+            if not isinstance(notices, list):
+                return JSONResponse({"detail": "Field 'notices' must be a list."}, status_code=400)
     else:
-        body = await request.json()
+        try:
+            body = await request.json()
+        except ValueError:
+            return JSONResponse({"detail": "Request body must be valid JSON."}, status_code=400)
+        if not isinstance(body, dict):
+            return JSONResponse({"detail": "Request body must be a JSON object with a 'notices' list."}, status_code=400)
         notices = body.get("notices", [])
         mode = body.get("mode", mode)
         reference_date = body.get("reference_date", reference_date)
